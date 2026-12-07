@@ -12,26 +12,47 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 SHOP_API_URL = "https://fortnite-api.com/v2/shop"
 SHOP_STATE_FILE = Path(__file__).with_name("shop.txt")
-SHOP_IMAGE_FILE = Path(__file__).with_name("shop.png")
 REQUEST_TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 20
-DOWNLOAD_WORKERS = 16
+DOWNLOAD_WORKERS = 20
 MAX_IMAGE_BYTES = 9_500_000
-COLUMNS = 12
-CARD_WIDTH = 190
-CARD_HEIGHT = 280
-CARD_GAP = 14
-MARGIN = 64
-HEADER_HEIGHT = 300
+MAX_PAGES = 10
+COLUMNS = 8
+ROWS = 6
+PAGE_SIZE = COLUMNS * ROWS
+CARD_WIDTH = 280
+CARD_HEIGHT = 370
+CARD_GAP = 18
+MARGIN = 56
+HEADER_HEIGHT = 250
+FOOTER_SPACE = 80
 CARD_RADIUS = 18
 BACKGROUND_TOP = (8, 11, 20)
-BACKGROUND_BOTTOM = (15, 21, 36)
-CARD_BASE = (20, 25, 40)
-TEXT_PRIMARY = (245, 247, 255)
-TEXT_MUTED = (166, 177, 202)
-CYAN = (76, 225, 255)
-PURPLE = (147, 104, 255)
-FALLBACK_ACCENT = (92, 110, 145)
+BACKGROUND_BOTTOM = (16, 21, 36)
+CARD_BASE = (22, 27, 43)
+TEXT_PRIMARY = (246, 248, 255)
+TEXT_MUTED = (160, 172, 198)
+CYAN = (74, 222, 255)
+PURPLE = (160, 108, 255)
+FALLBACK_ACCENT = (96, 114, 150)
+TYPE_ORDER = {
+    "Bundle": 0,
+    "Set": 1,
+    "Outfit": 2,
+    "Back Bling": 3,
+    "Pickaxe": 4,
+    "Glider": 5,
+    "Contrail": 6,
+    "Emote": 7,
+    "Wrap": 8,
+    "Shoes": 9,
+    "Sidekick": 10,
+    "Car Body": 11,
+    "Car Decal": 12,
+    "Car Wheel": 13,
+    "Jam Track": 14,
+    "Instrument": 15,
+}
 RARITY_COLORS = {
     "common": (154, 163, 178),
     "uncommon": (93, 201, 64),
@@ -39,7 +60,7 @@ RARITY_COLORS = {
     "epic": (184, 92, 255),
     "legendary": (255, 145, 56),
     "mythic": (255, 210, 82),
-    "icon": (68, 221, 235),
+    "icon series": (68, 221, 235),
     "marvel": (237, 66, 77),
     "dc": (75, 139, 255),
     "star wars": (255, 210, 55),
@@ -144,15 +165,12 @@ def parse_dev_name(value):
     return text.strip() or "Item Shop Item"
 
 
-def resolve_rarity(item, instrument, track, bundle):
-    item_rarity = (item.get("rarity") or {}).get("displayValue")
-    instrument_rarity = (instrument.get("rarity") or {}).get("displayValue")
+def resolve_rarity(item, instrument, track, bundle, car):
+    for candidate in (item, instrument, car):
+        value = (candidate.get("rarity") or {}).get("displayValue")
 
-    if item_rarity:
-        return clean_text(item_rarity)
-
-    if instrument_rarity:
-        return clean_text(instrument_rarity)
+        if value:
+            return clean_text(value)
 
     if track:
         return "Jam Track"
@@ -177,14 +195,46 @@ def resolve_accent(rarity, entry):
     return hex_to_rgb(colors.get("color1"), FALLBACK_ACCENT)
 
 
-def resolve_image_url(entry, item, track, instrument, bundle):
+def resolve_type_label(item, instrument, track, bundle, car, br_count):
+    if bundle:
+        return "Bundle"
+
+    if track:
+        return "Jam Track"
+
+    if instrument:
+        return "Instrument"
+
+    if br_count > 1:
+        return "Set"
+
+    if car:
+        car_type = (car.get("type") or {}).get("value")
+        labels = {
+            "body": "Car Body",
+            "skin": "Car Decal",
+            "wheel": "Car Wheel",
+        }
+
+        if car_type in labels:
+            return labels[car_type]
+
+        return "Car"
+
+    value = (item.get("type") or {}).get("displayValue")
+    return clean_text(value) or "Shop Item"
+
+
+def resolve_image_url(entry, item, track, instrument, bundle, car):
     bundle_image = bundle.get("image")
-    item_images = item.get("images") or {}
-    instrument_images = instrument.get("images") or {}
-    render_images = (entry.get("newDisplayAsset") or {}).get("renderImages") or []
 
     if bundle_image:
         return bundle_image
+
+    item_images = item.get("images") or {}
+    instrument_images = instrument.get("images") or {}
+    car_images = car.get("images") or {}
+    render_images = (entry.get("newDisplayAsset") or {}).get("renderImages") or []
 
     for key in ("icon", "featured", "smallIcon"):
         if item_images.get(key):
@@ -192,6 +242,10 @@ def resolve_image_url(entry, item, track, instrument, bundle):
 
     if render_images and render_images[0].get("image"):
         return render_images[0]["image"]
+
+    for key in ("large", "small"):
+        if car_images.get(key):
+            return car_images[key]
 
     if track.get("albumArt"):
         return track["albumArt"]
@@ -204,18 +258,29 @@ def resolve_image_url(entry, item, track, instrument, bundle):
 
 
 def build_item(entry):
-    item = (entry.get("brItems") or [{}])[0]
+    br_items = entry.get("brItems") or []
+    item = br_items[0] if br_items else {}
     track = (entry.get("tracks") or [{}])[0]
     instrument = (entry.get("instruments") or [{}])[0]
+    car = (entry.get("cars") or [{}])[0]
     bundle = entry.get("bundle") or {}
     name = (
         clean_text(bundle.get("name"))
         or clean_text(item.get("name"))
         or clean_text(track.get("title"))
+        or clean_text(car.get("name"))
         or clean_text(instrument.get("name"))
         or parse_dev_name(entry.get("devName"))
     )
-    rarity = resolve_rarity(item, instrument, track, bundle)
+    rarity = resolve_rarity(item, instrument, track, bundle, car)
+    type_label = resolve_type_label(
+        item,
+        instrument,
+        track,
+        bundle,
+        car,
+        len(br_items),
+    )
     price = entry.get("finalPrice")
 
     if not isinstance(price, int):
@@ -228,8 +293,17 @@ def build_item(entry):
         "name": name,
         "price": price,
         "rarity": rarity,
+        "type_label": type_label,
+        "subtitle": clean_text(track.get("artist")) or type_label,
         "accent": resolve_accent(rarity, entry),
-        "image_url": resolve_image_url(entry, item, track, instrument, bundle),
+        "image_url": resolve_image_url(
+            entry,
+            item,
+            track,
+            instrument,
+            bundle,
+            car,
+        ),
     }
 
 
@@ -238,7 +312,7 @@ def fetch_shop():
         SHOP_API_URL,
         headers={
             "Accept": "application/json",
-            "User-Agent": "FortniteItemShopMonitor/1.0",
+            "User-Agent": "FortniteItemShopMonitor/2.0",
         },
         timeout=REQUEST_TIMEOUT,
     )
@@ -258,6 +332,13 @@ def fetch_shop():
 
     if not items:
         raise ValueError("The API returned no usable shop items.")
+
+    items.sort(
+        key=lambda item: (
+            TYPE_ORDER.get(item["type_label"], 99),
+            item["name"].lower(),
+        )
+    )
 
     return {
         "id": shop_id.strip(),
@@ -286,7 +367,7 @@ def download_image(url, max_size):
     try:
         response = requests.get(
             url,
-            headers={"User-Agent": "FortniteItemShopMonitor/1.0"},
+            headers={"User-Agent": "FortniteItemShopMonitor/2.0"},
             timeout=DOWNLOAD_TIMEOUT,
         )
         response.raise_for_status()
@@ -380,64 +461,112 @@ def fit_text(draw, text, max_width, max_lines, max_size, min_size):
     return font, min_size, lines
 
 
+def paste_glow(image, center_x, center_y, width, height, color, strength):
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    inset_x = width // 4
+    inset_y = height // 4
+    draw.ellipse(
+        (inset_x, inset_y, width - inset_x, height - inset_y),
+        fill=color + (int(255 * strength),),
+    )
+    layer = layer.filter(ImageFilter.GaussianBlur(110))
+    image.paste(layer, (center_x - width // 2, center_y - height // 2), layer)
+
+
 def draw_background(width, height):
-    image = Image.new("RGB", (width, height), BACKGROUND_BOTTOM)
-    draw = ImageDraw.Draw(image)
+    gradient = Image.new("RGB", (1, height))
+    pixels = gradient.load()
 
     for y in range(height):
         ratio = y / max(1, height - 1)
-        draw.line((0, y, width, y), fill=blend(BACKGROUND_TOP, BACKGROUND_BOTTOM, ratio))
+        pixels[0, y] = blend(BACKGROUND_TOP, BACKGROUND_BOTTOM, ratio)
 
-    glow = Image.new("RGBA", (900, 560), (0, 0, 0, 0))
-    glow_draw = ImageDraw.Draw(glow)
-    glow_draw.ellipse((0, 0, 900, 560), fill=(70, 120, 255, 45))
-    glow = glow.filter(ImageFilter.GaussianBlur(130))
-    image.paste(glow, (-260, -250), glow)
-
-    glow = Image.new("RGBA", (780, 520), (0, 0, 0, 0))
-    glow_draw = ImageDraw.Draw(glow)
-    glow_draw.ellipse((0, 0, 780, 520), fill=(150, 70, 255, 40))
-    glow = glow.filter(ImageFilter.GaussianBlur(120))
-    image.paste(glow, (width - 520, -220), glow)
-
+    image = gradient.resize((width, height), Image.Resampling.BILINEAR)
+    paste_glow(image, 100, 60, 1300, 900, (64, 122, 255), 0.34)
+    paste_glow(image, width - 80, 40, 1200, 850, (146, 74, 255), 0.30)
+    paste_glow(image, width // 2, height - 40, 1300, 700, (44, 196, 255), 0.16)
     return image
 
 
-def draw_header(image, date_label, item_count):
-    width = image.width
+def draw_header(image, shop, page_number, page_count, first_item, last_item):
     draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((MARGIN, 54, MARGIN + 8, 158), radius=4, fill=CYAN)
-    draw.text((MARGIN + 26, 47), "DAILY DROP", font=get_font(22, True), fill=CYAN)
+    draw.rounded_rectangle((MARGIN, 50, MARGIN + 9, 166), radius=4, fill=CYAN)
+    draw.text((MARGIN + 28, 42), "DAILY DROP", font=get_font(20, True), fill=CYAN)
     draw.text(
-        (MARGIN + 26, 78),
+        (MARGIN + 28, 70),
         "FORTNITE ITEM SHOP",
-        font=get_font(58, True),
+        font=get_font(50, True),
         fill=TEXT_PRIMARY,
     )
     draw.text(
-        (MARGIN + 28, 153),
-        "EVERYTHING IN TODAY'S STORE",
-        font=get_font(20, False),
+        (MARGIN + 30, 138),
+        "EVERY ITEM  \u2022  EVERY PRICE  \u2022  V-BUCKS",
+        font=get_font(16, False),
         fill=TEXT_MUTED,
     )
+    right = image.width - MARGIN
     draw.text(
-        (width - MARGIN, 101),
-        date_label.upper(),
-        font=get_font(25, True),
-        fill=TEXT_PRIMARY,
+        (right, 52),
+        shop["date"].upper(),
+        font=get_font(17, True),
+        fill=TEXT_MUTED,
         anchor="ra",
     )
+    page_text = f"PAGE {page_number} / {page_count}"
+    page_font = get_font(22, True)
+    page_width = int(draw.textlength(page_text, font=page_font)) + 34
+    draw.rounded_rectangle(
+        (right - page_width, 84, right, 126),
+        radius=12,
+        fill=blend(CARD_BASE, CYAN, 0.18),
+        outline=blend(CARD_BASE, CYAN, 0.65),
+        width=1,
+    )
     draw.text(
-        (width - MARGIN, 139),
-        f"{item_count} ITEMS",
-        font=get_font(19, True),
+        (right - page_width / 2, 105),
+        page_text,
+        font=page_font,
+        fill=TEXT_PRIMARY,
+        anchor="mm",
+    )
+    draw.text(
+        (right, 142),
+        f"ITEMS {first_item}-{last_item} OF {len(shop['items'])}",
+        font=get_font(15, True),
         fill=CYAN,
         anchor="ra",
     )
 
-    for x in range(MARGIN, width - MARGIN, 8):
-        ratio = (x - MARGIN) / max(1, width - MARGIN * 2)
-        draw.rectangle((x, 238, min(x + 7, width - MARGIN), 241), fill=blend(CYAN, PURPLE, ratio))
+    for x in range(MARGIN, image.width - MARGIN, 6):
+        ratio = (x - MARGIN) / max(1, image.width - MARGIN * 2)
+        draw.rectangle(
+            (x, 206, min(x + 5, image.width - MARGIN), 209),
+            fill=blend(CYAN, PURPLE, ratio),
+        )
+
+
+def draw_footer(image, page_number, page_count):
+    draw = ImageDraw.Draw(image)
+    y = image.height - 38
+    draw.line(
+        (MARGIN, y - 18, image.width - MARGIN, y - 18),
+        fill=(44, 51, 74),
+        width=1,
+    )
+    draw.text(
+        (MARGIN, y),
+        "FORTNITE ITEM SHOP MONITOR",
+        font=get_font(12, True),
+        fill=TEXT_MUTED,
+    )
+    draw.text(
+        (image.width - MARGIN, y),
+        f"PAGE {page_number} OF {page_count}",
+        font=get_font(12, True),
+        fill=TEXT_MUTED,
+        anchor="ra",
+    )
 
 
 def draw_coin(card, coin, x, y, size):
@@ -463,193 +592,297 @@ def draw_card(image, x, y, item, icon, coin):
     card = Image.new("RGBA", (CARD_WIDTH, CARD_HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
     draw.rounded_rectangle(
-        (4, 6, CARD_WIDTH - 3, CARD_HEIGHT - 2),
+        (3, 5, CARD_WIDTH - 3, CARD_HEIGHT - 1),
         radius=CARD_RADIUS,
         fill=(0, 0, 0, 110),
     )
     draw.rounded_rectangle(
         (0, 0, CARD_WIDTH - 1, CARD_HEIGHT - 6),
         radius=CARD_RADIUS,
-        fill=blend(CARD_BASE, accent, 0.08),
-        outline=blend(CARD_BASE, accent, 0.55),
+        fill=blend(CARD_BASE, accent, 0.07),
+        outline=blend(CARD_BASE, accent, 0.42),
         width=1,
     )
-    image_box = (10, 10, CARD_WIDTH - 10, 182)
-    image_background = blend(CARD_BASE, accent, 0.24)
     draw.rounded_rectangle(
-        image_box,
-        radius=12,
-        fill=image_background,
-        outline=blend(CARD_BASE, accent, 0.62),
+        (0, 18, 5, CARD_HEIGHT - 24),
+        radius=2,
+        fill=accent,
+    )
+    panel = (14, 14, CARD_WIDTH - 14, 224)
+    panel_color = blend(CARD_BASE, accent, 0.20)
+    draw.rounded_rectangle(
+        panel,
+        radius=14,
+        fill=panel_color,
+        outline=blend(CARD_BASE, accent, 0.58),
         width=1,
     )
     draw.ellipse(
-        (CARD_WIDTH // 2 - 72, 30, CARD_WIDTH // 2 + 72, 174),
-        fill=blend(image_background, accent, 0.18),
+        (CARD_WIDTH // 2 - 92, 30, CARD_WIDTH // 2 + 92, 214),
+        fill=blend(panel_color, accent, 0.16),
     )
 
     if icon is not None:
         icon = icon.copy()
-        icon.thumbnail((160, 160), Image.Resampling.LANCZOS)
+        icon.thumbnail((192, 192), Image.Resampling.LANCZOS)
         icon_x = (CARD_WIDTH - icon.width) // 2
-        icon_y = 16 + (160 - icon.height) // 2
+        icon_y = 14 + (210 - icon.height) // 2
         card.alpha_composite(icon, (icon_x, icon_y))
     else:
         draw.ellipse(
-            (CARD_WIDTH // 2 - 40, 62, CARD_WIDTH // 2 + 40, 142),
-            fill=blend(image_background, accent, 0.35),
+            (CARD_WIDTH // 2 - 42, 62, CARD_WIDTH // 2 + 42, 146),
+            fill=blend(panel_color, accent, 0.35),
         )
         draw.text(
-            (CARD_WIDTH // 2, 102),
+            (CARD_WIDTH // 2, 104),
             "NO IMAGE",
             font=get_font(11, True),
             fill=TEXT_PRIMARY,
             anchor="mm",
         )
 
+    rarity_font = get_font(11, True)
     rarity_text = truncate_text(
         draw,
         item["rarity"].upper(),
-        get_font(10, True),
-        138,
+        rarity_font,
+        158,
     )
-    chip_width = int(draw.textlength(rarity_text, font=get_font(10, True))) + 16
+    chip_width = int(draw.textlength(rarity_text, font=rarity_font)) + 20
     draw.rounded_rectangle(
-        (18, 18, 18 + chip_width, 38),
+        (26, 26, 26 + chip_width, 50),
         radius=10,
-        fill=blend((8, 10, 17), accent, 0.32),
+        fill=(10, 12, 20, 215),
         outline=accent,
         width=1,
     )
     draw.text(
-        (26, 22),
+        (36, 31),
         rarity_text,
-        font=get_font(10, True),
+        font=rarity_font,
         fill=TEXT_PRIMARY,
+    )
+    type_text = truncate_text(
+        draw,
+        item["subtitle"].upper(),
+        get_font(11, True),
+        244,
+    )
+    draw.text(
+        (18, 238),
+        type_text,
+        font=get_font(11, True),
+        fill=blend(TEXT_MUTED, accent, 0.45),
     )
 
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
-        CARD_WIDTH - 24,
+        CARD_WIDTH - 36,
         2,
+        21,
         15,
-        11,
     )
 
     for index, line in enumerate(name_lines):
         draw.text(
-            (12, 190 + index * (name_size + 3)),
+            (18, 258 + index * (name_size + 4)),
             line,
             font=name_font,
             fill=TEXT_PRIMARY,
         )
 
-    price_text = f"{item['price']:,} V-Bucks"
-    price_font = get_font(15, True)
-    price_width = draw.textlength(price_text, font=price_font)
-    coin_size = 18
-    total_width = coin_size + 5 + price_width
-    start_x = max(12, int((CARD_WIDTH - total_width) / 2))
-    draw_coin(card, coin, start_x, 247, coin_size)
+    price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
+    amount_font = get_font(22, True)
+    label_font = get_font(11, True)
+    amount_width = draw.textlength(price_text, font=amount_font)
+    label_width = draw.textlength("V-BUCKS", font=label_font)
+    total_width = 20 + 7 + amount_width + 6 + label_width
+    start_x = max(18, int((CARD_WIDTH - total_width) / 2))
+    draw_coin(card, coin, start_x, 331, 20)
     draw.text(
-        (start_x + coin_size + 5, 249),
+        (start_x + 27, 330),
         price_text,
-        font=price_font,
+        font=amount_font,
         fill=TEXT_PRIMARY,
     )
+
+    if item["price"] > 0:
+        draw.text(
+            (start_x + 27 + amount_width + 6, 338),
+            "V-BUCKS",
+            font=label_font,
+            fill=TEXT_MUTED,
+        )
 
     image.paste(card, (x, y), card)
 
 
-def generate_collage(shop):
-    items = shop["items"]
-    columns = min(COLUMNS, max(1, len(items)))
-    rows = math.ceil(len(items) / columns)
-    content_width = columns * CARD_WIDTH + (columns - 1) * CARD_GAP
-    width = max(2200, MARGIN * 2 + content_width)
-    height = HEADER_HEIGHT + rows * CARD_HEIGHT + (rows - 1) * CARD_GAP + MARGIN
+def split_pages(items):
+    if not items:
+        return []
+
+    page_count = min(MAX_PAGES, max(1, math.ceil(len(items) / PAGE_SIZE)))
+    per_page = math.ceil(len(items) / page_count)
+    return [
+        items[index:index + per_page]
+        for index in range(0, len(items), per_page)
+    ]
+
+
+def create_page(shop, page_items, page_number, page_count, first_item, images, coin, rows):
+    width = MARGIN * 2 + COLUMNS * CARD_WIDTH + (COLUMNS - 1) * CARD_GAP
+    height = (
+        HEADER_HEIGHT
+        + rows * CARD_HEIGHT
+        + (rows - 1) * CARD_GAP
+        + FOOTER_SPACE
+    )
+    last_item = first_item + len(page_items) - 1
     image = draw_background(width, height)
-    draw_header(image, shop["date"], len(items))
-    images, coin = download_images(items, shop["vbuck_icon"])
-    missing_images = 0
+    draw_header(
+        image,
+        shop,
+        page_number,
+        page_count,
+        first_item,
+        last_item,
+    )
+    draw_footer(image, page_number, page_count)
 
-    for index, item in enumerate(items):
-        row = index // columns
-        column = index % columns
-        row_start = row * columns
-        row_count = min(columns, len(items) - row_start)
-        row_width = row_count * CARD_WIDTH + (row_count - 1) * CARD_GAP
-        row_offset = (width - row_width) // 2
-        x = row_offset + column * (CARD_WIDTH + CARD_GAP)
+    for index, item in enumerate(page_items):
+        row = index // COLUMNS
+        column = index % COLUMNS
+        x = MARGIN + column * (CARD_WIDTH + CARD_GAP)
         y = HEADER_HEIGHT + row * (CARD_HEIGHT + CARD_GAP)
-        icon = images.get(item["image_url"])
-
-        if item["image_url"] and icon is None:
-            missing_images += 1
-
-        draw_card(image, x, y, item, icon, coin)
-
-    if missing_images:
-        print(f"Used placeholders for {missing_images} item images.")
+        draw_card(
+            image,
+            x,
+            y,
+            item,
+            images.get(item["image_url"]),
+            coin,
+        )
 
     return image
 
 
-def save_shop_image(image):
-    image.save(SHOP_IMAGE_FILE, "PNG", optimize=True)
+def save_page(image, page_number):
+    path = Path(__file__).with_name(f"shop_{page_number}.png")
+    quantized = image.quantize(
+        colors=256,
+        method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE,
+    )
+    quantized.save(path, "PNG", optimize=True)
+    quantized.close()
 
-    if SHOP_IMAGE_FILE.stat().st_size <= MAX_IMAGE_BYTES:
-        return
+    if path.stat().st_size <= MAX_IMAGE_BYTES:
+        return path
 
-    for colors in (256, 192, 128):
+    for colors in (192, 128, 96):
         quantized = image.quantize(
             colors=colors,
             method=Image.Quantize.MEDIANCUT,
             dither=Image.Dither.NONE,
         )
-        quantized.save(SHOP_IMAGE_FILE, "PNG", optimize=True)
+        quantized.save(path, "PNG", optimize=True)
+        quantized.close()
 
-        if SHOP_IMAGE_FILE.stat().st_size <= MAX_IMAGE_BYTES:
-            return
+        if path.stat().st_size <= MAX_IMAGE_BYTES:
+            return path
 
     scale = 0.85
 
-    while scale >= 0.4:
+    while scale >= 0.5:
         size = (int(image.width * scale), int(image.height * scale))
-
-        if size[0] < 1400 or size[1] < 1400:
-            break
-
         resized = image.resize(size, Image.Resampling.LANCZOS)
         resized.quantize(
-            colors=128,
+            colors=96,
             method=Image.Quantize.MEDIANCUT,
             dither=Image.Dither.NONE,
-        ).save(SHOP_IMAGE_FILE, "PNG", optimize=True)
+        ).save(path, "PNG", optimize=True)
+        resized.close()
 
-        if SHOP_IMAGE_FILE.stat().st_size <= MAX_IMAGE_BYTES:
-            return
+        if path.stat().st_size <= MAX_IMAGE_BYTES:
+            return path
 
         scale -= 0.1
 
+    return path
 
-def send_discord_notification(webhook_url, shop):
-    message = (
-        "Fortnite Item Shop has been updated!\n"
-        f"Date: {shop['date']}\n"
-        f"Items: {len(shop['items'])}"
+
+def generate_pages(shop):
+    pages = split_pages(shop["items"])
+
+    if not pages:
+        raise ValueError("There are no items to draw.")
+
+    max_items = max(len(page) for page in pages)
+    rows = max(ROWS, math.ceil(max_items / COLUMNS))
+    images, coin = download_images(shop["items"], shop["vbuck_icon"])
+    missing = sum(
+        1
+        for item in shop["items"]
+        if item["image_url"] and images.get(item["image_url"]) is None
     )
 
-    with SHOP_IMAGE_FILE.open("rb") as image_file:
+    if missing:
+        print(f"Used placeholders for {missing} item images.")
+
+    page_paths = []
+    first_item = 1
+
+    for page_number, page_items in enumerate(pages, 1):
+        image = create_page(
+            shop,
+            page_items,
+            page_number,
+            len(pages),
+            first_item,
+            images,
+            coin,
+            rows,
+        )
+        page_paths.append(save_page(image, page_number))
+        image.close()
+        first_item += len(page_items)
+
+    print(f"Generated {len(page_paths)} shop pages for {len(shop['items'])} items.")
+    return page_paths
+
+
+def send_discord_notification(webhook_url, shop, page_paths):
+    separator = "\u2501" * 18
+    page_word = "page" if len(page_paths) == 1 else "pages"
+    message = (
+        "\**fn item shop**\n"
+        f"\**{shop['date']}**\n"
+        f"{separator}\n"
+        f"\U0001F4E6 **{len(shop['items'])} items**  \u2022  "
+        f"\U0001F4C4 **{len(page_paths)} {page_word}**\n"
+        "\U0001F4B5 All prices in V-Bucks\n\n"
+        "The full shop is attached. Open any page for a closer look."
+    )
+    files = {}
+    handles = []
+
+    try:
+        for index, path in enumerate(page_paths):
+            handle = path.open("rb")
+            handles.append(handle)
+            files[f"files[{index}]"] = (path.name, handle, "image/png")
+
         response = requests.post(
             webhook_url,
             data={"content": message},
-            files={"files[0]": ("shop.png", image_file, "image/png")},
-            timeout=90,
+            files=files,
+            timeout=180,
         )
-
-    response.raise_for_status()
+        response.raise_for_status()
+    finally:
+        for handle in handles:
+            handle.close()
 
 
 def main():
@@ -675,17 +908,13 @@ def main():
         return 1
 
     try:
-        collage = generate_collage(shop)
-        save_shop_image(collage)
-        collage.close()
+        page_paths = generate_pages(shop)
     except (OSError, ValueError, MemoryError) as error:
-        print(f"Could not generate the shop image: {error}")
+        print(f"Could not generate the shop pages: {error}")
         return 1
 
-    print(f"Generated shop collage for {len(shop['items'])} items.")
-
     try:
-        send_discord_notification(webhook_url, shop)
+        send_discord_notification(webhook_url, shop, page_paths)
     except requests.RequestException as error:
         response = getattr(error, "response", None)
         status_code = getattr(response, "status_code", None)
@@ -695,6 +924,9 @@ def main():
         else:
             print(f"Could not send the Discord notification. HTTP status: {status_code}")
 
+        return 1
+    except OSError as error:
+        print(f"Could not upload the shop pages: {error}")
         return 1
 
     try:
