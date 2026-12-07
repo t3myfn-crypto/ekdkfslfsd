@@ -859,10 +859,8 @@ def send_discord_notification(webhook_url, shop, page_paths):
         "\**fn item shop**\n"
         f"\**{shop['date']}**\n"
         f"{separator}\n"
-        f"\U0001F4E6 **{len(shop['items'])} items**  \u2022  "
+        f"\**{len(shop['items'])} items**"
         f"\U0001F4C4 **{len(page_paths)} {page_word}**\n"
-        "\U0001F4B5 All prices in V-Bucks\n\n"
-        "The full shop is attached. Open any page for a closer look."
     )
     files = {}
     handles = []
