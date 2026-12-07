@@ -1,0 +1,58 @@
+name: Fortnite Item Shop Monitor
+
+on:
+  schedule:
+    - cron: "2 0 * * *"
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fortnite-shop-monitor
+  cancel-in-progress: false
+
+jobs:
+  publish-shop:
+    name: Publish the Item Shop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip requests Pillow
+
+      - name: Check the Item Shop
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python shop_monitor.py
+
+      - name: Commit and push the shop state
+        if: always()
+        run: |
+          if [ ! -f shop.txt ]; then
+            echo "No shop state file was created. Nothing to commit."
+            exit 0
+          fi
+
+          git add shop.txt
+
+          if git diff --cached --quiet -- shop.txt; then
+            echo "The shop state has not changed. Nothing to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Fortnite shop state"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
