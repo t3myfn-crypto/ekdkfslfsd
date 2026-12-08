@@ -2,8 +2,9 @@ import io
 import math
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +18,9 @@ REQUEST_TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 20
 DOWNLOAD_WORKERS = 20
 MAX_IMAGE_BYTES = 9_500_000
+POLL_INTERVAL_SECONDS = 20
+WATCH_BEFORE_MINUTES = 2
+WATCH_AFTER_MINUTES = 30
 COLUMNS = 16
 CARD_WIDTH = 172
 CARD_HEIGHT = 208
@@ -386,6 +390,67 @@ def read_shop_id():
         if line.strip():
             return line.strip()
 
+    return None
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+def find_watch_window(now):
+    reset = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    for candidate in (reset, reset + timedelta(days=1)):
+        start = candidate - timedelta(minutes=WATCH_BEFORE_MINUTES)
+        end = candidate + timedelta(minutes=WATCH_AFTER_MINUTES)
+
+        if start <= now <= end:
+            return candidate, end
+
+    return None
+
+
+def parse_shop_date(shop):
+    try:
+        value = datetime.fromisoformat(shop["raw_date"].replace("Z", "+00:00"))
+        return value.date()
+    except (AttributeError, ValueError):
+        return None
+
+
+def is_new_shop(shop, previous_shop_id, reset):
+    if shop["id"] == previous_shop_id:
+        return False
+
+    value = parse_shop_date(shop)
+
+    if value is None:
+        return utc_now() >= reset
+
+    return value >= reset.date()
+
+
+def try_fetch_shop():
+    try:
+        return fetch_shop()
+    except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+        print(f"Could not retrieve the Fortnite Item Shop: {error}")
+        return None
+
+
+def wait_for_change(previous_shop_id, watch_end, reset):
+    while utc_now() < watch_end:
+        time.sleep(POLL_INTERVAL_SECONDS)
+        shop = try_fetch_shop()
+
+        if shop is not None and is_new_shop(shop, previous_shop_id, reset):
+            print(f"Found the new Item Shop: {shop['raw_date']}.")
+            return shop
+
+        remaining = max(0, int((watch_end - utc_now()).total_seconds()))
+        print(f"The Item Shop has not changed yet. {remaining} seconds left.")
+
+    print("The watch window ended before the Item Shop changed.")
     return None
 
 
@@ -921,7 +986,7 @@ def save_collage(image):
 def send_discord_notification(webhook_url, shop):
     message = (
         f"**fn item shop: {shop['date'].lower()}**\n"
-        f"{'-' * 34}\n"
+        f"{'-' * 34}\n\n"
         f"*{len(shop['items'])} items*"
     )
 
@@ -938,21 +1003,42 @@ def send_discord_notification(webhook_url, shop):
 
 def main():
     try:
-        shop = fetch_shop()
-    except (requests.RequestException, KeyError, TypeError, ValueError) as error:
-        print(f"Could not retrieve the Fortnite Item Shop: {error}")
-        return 0
-
-    try:
         previous_shop_id = read_shop_id()
     except OSError as error:
         print(f"Could not read {SHOP_STATE_FILE.name}: {error}")
         return 1
 
-    if previous_shop_id == shop["id"]:
-        return 0
-
+    shop = try_fetch_shop()
     webhook_url = os.getenv("DISCORD_WEBHOOK", "").strip()
+    window = find_watch_window(utc_now())
+
+    if window is not None:
+        reset, watch_end = window
+        ready = shop is not None and is_new_shop(shop, previous_shop_id, reset)
+    else:
+        reset = None
+        watch_end = None
+        ready = shop is not None and shop["id"] != previous_shop_id
+
+    if ready:
+        print(f"Found a new Item Shop: {shop['raw_date']}.")
+    else:
+        if window is None:
+            return 0
+
+        if not webhook_url:
+            print("DISCORD_WEBHOOK is not set.")
+            return 1
+
+        print(
+            "Waiting for the Item Shop reset. "
+            f"Polling every {POLL_INTERVAL_SECONDS} seconds until "
+            f"{watch_end:%H:%M} UTC."
+        )
+        shop = wait_for_change(previous_shop_id, watch_end, reset)
+
+        if shop is None:
+            return 0
 
     if not webhook_url:
         print("DISCORD_WEBHOOK is not set.")
