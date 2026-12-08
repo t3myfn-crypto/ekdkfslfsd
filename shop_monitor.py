@@ -1,4 +1,5 @@
 import io
+import math
 import os
 import sys
 import time
@@ -20,15 +21,15 @@ MAX_IMAGE_BYTES = 9_500_000
 POLL_INTERVAL_SECONDS = 20
 WATCH_BEFORE_MINUTES = 2
 WATCH_AFTER_MINUTES = 30
-HIGHLIGHT_COUNT = 12
-HIGHLIGHT_COLUMNS = 4
-HIGHLIGHT_GAP = 14
-HIGHLIGHT_MARGIN = 51
-HIGHLIGHT_SIZE = 1080
-HIGHLIGHT_HEADER = 168
-HIGHLIGHT_CARD_WIDTH = 234
-HIGHLIGHT_CARD_HEIGHT = 256
-HIGHLIGHT_RADIUS = 16
+COLLAGE_COLUMNS = 20
+COLLAGE_CARD_WIDTH = 144
+COLLAGE_CARD_HEIGHT = 150
+COLLAGE_GAP = 6
+COLLAGE_MARGIN = 48
+COLLAGE_WIDTH = 3090
+COLLAGE_HEADER = 136
+COLLAGE_FOOTER = 80
+COLLAGE_RADIUS = 10
 BACKGROUND_TOP = (7, 10, 18)
 BACKGROUND_BOTTOM = (13, 18, 30)
 CARD_BASE = (21, 26, 41)
@@ -327,6 +328,7 @@ def build_item(entry):
         "layout_id": clean_text(layout.get("id")),
         "layout_name": clean_text(layout.get("name")),
         "layout_rank": layout.get("rank") if isinstance(layout.get("rank"), int) else 0,
+        "layout_index": layout.get("index") if isinstance(layout.get("index"), int) else 0,
         "image_url": resolve_image_url(
             entry,
             item,
@@ -580,85 +582,72 @@ def draw_background(width, height):
     return image
 
 
-def draw_header(image, shop, featured_count):
+def draw_header(image, shop):
     draw = ImageDraw.Draw(image)
-    left = HIGHLIGHT_MARGIN
-    right = image.width - HIGHLIGHT_MARGIN
+    left = COLLAGE_MARGIN
+    right = image.width - COLLAGE_MARGIN
     draw.rounded_rectangle(
-        (left, 40, left + 9, 128),
+        (left, 24, left + 9, 104),
         radius=4,
         fill=CYAN,
     )
     draw.text(
-        (left + 26, 32),
+        (left + 26, 14),
         "DAILY DROP",
-        font=get_font(17, True),
+        font=get_font(18, True),
         fill=CYAN,
     )
     draw.text(
-        (left + 26, 56),
+        (left + 26, 34),
         "FORTNITE ITEM SHOP",
-        font=get_font(46, True),
+        font=get_font(58, True),
         fill=TEXT_PRIMARY,
     )
     draw.text(
-        (left + 27, 114),
-        "FEATURED ITEMS  \u2022  V-BUCKS PRICES",
-        font=get_font(15, False),
+        (left + 27, 100),
+        "ALL ITEMS  \u2022  V-BUCKS PRICES",
+        font=get_font(17, False),
         fill=TEXT_MUTED,
     )
     draw.text(
-        (right, 52),
+        (right, 32),
         shop["date"].upper(),
-        font=get_font(21, True),
+        font=get_font(25, True),
         fill=TEXT_PRIMARY,
         anchor="ra",
     )
     draw.text(
-        (right, 86),
-        f"{featured_count} OF {len(shop['items'])} ITEMS",
-        font=get_font(15, True),
+        (right, 72),
+        f"{len(shop['items'])} ITEMS",
+        font=get_font(19, True),
         fill=CYAN,
         anchor="ra",
     )
 
-    for x in range(left, right, 6):
+    for x in range(left, right, 8):
         ratio = (x - left) / max(1, right - left)
         draw.rectangle(
-            (x, 146, min(x + 5, right), 149),
+            (x, 124, min(x + 6, right), 127),
             fill=blend(CYAN, PURPLE, ratio),
         )
 
 
-def draw_footer(image, shop):
+def draw_footer(image):
     draw = ImageDraw.Draw(image)
-    left = HIGHLIGHT_MARGIN
-    right = image.width - HIGHLIGHT_MARGIN
-    line_y = image.height - 92
+    left = COLLAGE_MARGIN
+    right = image.width - COLLAGE_MARGIN
+    line_y = image.height - 70
     draw.line(
         (left, line_y, right, line_y),
         fill=(38, 46, 66),
         width=1,
     )
     draw.text(
-        (image.width // 2, line_y + 12),
+        (image.width // 2, line_y + 10),
         WATERMARK_TEXT,
-        font=get_font(30, True),
+        font=get_font(38, True),
         fill=WATERMARK_COLOR,
         anchor="ma",
-    )
-    draw.text(
-        (left, line_y + 54),
-        "FORTNITE ITEM SHOP",
-        font=get_font(11, True),
-        fill=TEXT_MUTED,
-    )
-    draw.text(
-        (right, line_y + 54),
-        shop["date"].upper(),
-        font=get_font(11, True),
-        fill=TEXT_MUTED,
-        anchor="ra",
     )
 
 
@@ -681,203 +670,129 @@ def draw_coin(card, coin, x, y, size):
 
 
 def draw_card(image, x, y, item, icon, coin):
-    width = HIGHLIGHT_CARD_WIDTH
-    height = HIGHLIGHT_CARD_HEIGHT
+    width = COLLAGE_CARD_WIDTH
+    height = COLLAGE_CARD_HEIGHT
     accent = item["accent"]
     card = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
     draw.rounded_rectangle(
-        (2, 4, width - 2, height - 1),
-        radius=HIGHLIGHT_RADIUS,
-        fill=(0, 0, 0, 110),
-    )
-    draw.rounded_rectangle(
-        (0, 0, width - 1, height - 5),
-        radius=HIGHLIGHT_RADIUS,
-        fill=blend(CARD_BASE, accent, 0.07),
-        outline=blend(CARD_BASE, accent, 0.42),
+        (0, 0, width - 1, height - 1),
+        radius=COLLAGE_RADIUS,
+        fill=blend(CARD_BASE, accent, 0.32),
+        outline=blend(CARD_BASE, accent, 0.72),
         width=1,
-    )
-    draw.rounded_rectangle(
-        (0, 14, 5, height - 26),
-        radius=2,
-        fill=accent,
-    )
-    panel = (10, 10, width - 10, 168)
-    panel_color = blend(CARD_BASE, accent, 0.20)
-    draw.rounded_rectangle(
-        panel,
-        radius=12,
-        fill=panel_color,
-        outline=blend(CARD_BASE, accent, 0.55),
-        width=1,
-    )
-    draw.ellipse(
-        (width // 2 - 70, 20, width // 2 + 70, 160),
-        fill=blend(panel_color, accent, 0.15),
     )
 
     if icon is not None:
         icon = icon.copy()
-        icon.thumbnail((190, 146), Image.Resampling.LANCZOS)
+        icon.thumbnail((130, 102), Image.Resampling.LANCZOS)
         icon_x = (width - icon.width) // 2
-        icon_y = 10 + (158 - icon.height) // 2
+        icon_y = 2 + (102 - icon.height) // 2
         card.alpha_composite(icon, (icon_x, icon_y))
     else:
-        draw.ellipse(
-            (width // 2 - 34, 56, width // 2 + 34, 124),
-            fill=blend(panel_color, accent, 0.35),
-        )
         draw.text(
-            (width // 2, 90),
+            (width // 2, 48),
             "NO IMAGE",
-            font=get_font(12, True),
+            font=get_font(11, True),
             fill=TEXT_PRIMARY,
             anchor="mm",
         )
 
-    badge_font = get_font(10, True)
-    badge_text = truncate_text(
-        draw,
-        (item["layout_name"] or item["badge"]).upper(),
-        badge_font,
-        150,
-    )
-    chip_width = int(draw.textlength(badge_text, font=badge_font)) + 16
-    draw.rounded_rectangle(
-        (16, 16, 16 + chip_width, 38),
-        radius=8,
-        fill=(10, 12, 20, 220),
-        outline=accent,
-        width=1,
-    )
-    draw.text(
-        (24, 20),
-        badge_text,
-        font=badge_font,
-        fill=TEXT_PRIMARY,
-    )
-
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
-        width - 24,
+        width - 12,
         2,
-        20,
-        13,
+        12,
+        8,
     )
+    stroke = 2 if name_size >= 10 else 1
 
     for index, line in enumerate(name_lines):
         draw.text(
-            (12, 176 + index * (name_size + 3)),
+            (width // 2, 96 + index * (name_size + 2)),
             line,
             font=name_font,
             fill=TEXT_PRIMARY,
+            anchor="ma",
+            stroke_width=stroke,
+            stroke_fill=(4, 6, 12),
         )
 
     price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
-    amount_font = get_font(21, True)
-    label_font = get_font(10, True)
+    amount_font = get_font(13, True)
     amount_width = draw.textlength(price_text, font=amount_font)
-    label_width = draw.textlength("V-BUCKS", font=label_font)
-    total_width = 18 + 5 + amount_width + 5 + label_width
-    start_x = max(12, int((width - total_width) / 2))
-    draw_coin(card, coin, start_x, 227, 18)
+    total_width = 12 + 4 + amount_width
+    start_x = int((width - total_width) / 2)
+    draw_coin(card, coin, start_x, 129, 12)
     draw.text(
-        (start_x + 23, 224),
+        (start_x + 16, 126),
         price_text,
         font=amount_font,
         fill=TEXT_PRIMARY,
+        stroke_width=2,
+        stroke_fill=(4, 6, 12),
     )
-
-    if item["price"] > 0:
-        draw.text(
-            (start_x + 23 + amount_width + 5, 232),
-            "V-BUCKS",
-            font=label_font,
-            fill=TEXT_MUTED,
-        )
 
     image.paste(card, (x, y), card)
 
 
-def select_highlights(items):
-    groups = {}
-
-    for item in items:
-        key = item["layout_id"] or item["layout_name"] or item["name"]
-        groups.setdefault(key, []).append(item)
-
-    candidates = []
-
-    for group in groups.values():
-        best = None
-
-        for category in ("BUNDLES", "OUTFITS", "SETS"):
-            pool = [item for item in group if item["category"] == category]
-
-            if pool:
-                best = max(pool, key=lambda item: (item["price"], item["name"]))
-                break
-
-        if best is not None:
-            candidates.append((group[0]["layout_rank"], best))
-
-    candidates.sort(key=lambda pair: (-pair[0], pair[1]["name"]))
-    highlights = [item for _, item in candidates[:HIGHLIGHT_COUNT]]
-
-    if len(highlights) < HIGHLIGHT_COUNT:
-        chosen = {id(item) for item in highlights}
-        rest = sorted(
-            (
-                item
-                for item in items
-                if item["category"] != "JAM TRACKS" and id(item) not in chosen
-            ),
-            key=lambda item: (-item["price"], item["name"]),
-        )
-        highlights.extend(rest[:HIGHLIGHT_COUNT - len(highlights)])
-
-    return highlights
+def collage_order(items):
+    return sorted(
+        items,
+        key=lambda item: (
+            -item["layout_rank"],
+            item["layout_index"],
+            CATEGORY_INDEX.get(item["category"], 99),
+            item["name"].lower(),
+        ),
+    )
 
 
 def generate_collage(shop):
-    highlights = select_highlights(shop["items"])
+    items = collage_order(shop["items"])
 
-    if not highlights:
-        raise ValueError("There are no featured items to draw.")
+    if not items:
+        raise ValueError("There are no items to draw.")
 
-    images, coin = download_images(highlights, shop["vbuck_icon"])
+    images, coin = download_images(items, shop["vbuck_icon"])
     missing = sum(
         1
-        for item in highlights
+        for item in items
         if item["image_url"] and images.get(item["image_url"]) is None
     )
 
     if missing:
-        print(f"Used placeholders for {missing} featured item images.")
+        print(f"Used placeholders for {missing} item images.")
 
-    image = draw_background(HIGHLIGHT_SIZE, HIGHLIGHT_SIZE)
-    draw_header(image, shop, len(highlights))
+    rows = math.ceil(len(items) / COLLAGE_COLUMNS)
+    height = (
+        COLLAGE_HEADER
+        + rows * COLLAGE_CARD_HEIGHT
+        + (rows - 1) * COLLAGE_GAP
+        + COLLAGE_FOOTER
+    )
+    image = draw_background(COLLAGE_WIDTH, height)
+    draw_header(image, shop)
 
-    for index, item in enumerate(highlights):
-        row = index // HIGHLIGHT_COLUMNS
-        column = index % HIGHLIGHT_COLUMNS
-        row_start = row * HIGHLIGHT_COLUMNS
-        row_count = min(HIGHLIGHT_COLUMNS, len(highlights) - row_start)
+    for index, item in enumerate(items):
+        row = index // COLLAGE_COLUMNS
+        column = index % COLLAGE_COLUMNS
+        row_start = row * COLLAGE_COLUMNS
+        row_count = min(COLLAGE_COLUMNS, len(items) - row_start)
         row_width = (
-            row_count * HIGHLIGHT_CARD_WIDTH
-            + (row_count - 1) * HIGHLIGHT_GAP
+            row_count * COLLAGE_CARD_WIDTH
+            + (row_count - 1) * COLLAGE_GAP
         )
         x = (
-            (HIGHLIGHT_SIZE - row_width) // 2
-            + column * (HIGHLIGHT_CARD_WIDTH + HIGHLIGHT_GAP)
+            (COLLAGE_WIDTH - row_width) // 2
+            + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
         )
-        y = HIGHLIGHT_HEADER + row * (HIGHLIGHT_CARD_HEIGHT + HIGHLIGHT_GAP)
+        y = COLLAGE_HEADER + row * (COLLAGE_CARD_HEIGHT + COLLAGE_GAP)
         draw_card(image, x, y, item, images.get(item["image_url"]), coin)
 
-    draw_footer(image, shop)
-    print(f"Generated the featured shop image with {len(highlights)} items.")
+    draw_footer(image)
+    print(f"Generated the shop collage with {len(items)} items.")
     return image
 
 
