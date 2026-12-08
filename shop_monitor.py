@@ -844,7 +844,7 @@ def save_collage(image):
 def send_discord_notification(webhook_url, shop):
     message = (
         f"**fn item shop: {shop['date'].lower()}**\n"
-        f"{'-' * 34}\n\n"
+        f"{'-' * 34}\n"
         f"*{len(shop['items'])} items*"
     )
 
