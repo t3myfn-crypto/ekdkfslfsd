@@ -2,8 +2,8 @@ name: Fortnite Item Shop Monitor
 
 on:
   schedule:
-    - cron: "2 0 * * *"
-    - cron: "*/30 * * * *"
+    - cron: "59 23 * * *"
+    - cron: "0 1 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
   publish-shop:
     name: Publish the Item Shop
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     steps:
       - name: Check out repository
