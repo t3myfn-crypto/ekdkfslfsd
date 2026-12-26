@@ -598,7 +598,7 @@ def paste_glow(image, center_x, center_y, width, height, color, strength):
         fill=color + (int(255 * strength),),
     )
     layer = layer.filter(ImageFilter.GaussianBlur(110))
-    image.paste(layer, (center_x - width // 2, center_y - height // 2), layer)
+    image.alpha_composite(layer, (center_x - width // 2, center_y - height // 2))
 
 
 def draw_background(width, height):
@@ -610,6 +610,10 @@ def draw_background(width, height):
         pixels[0, y] = blend(BACKGROUND_TOP, BACKGROUND_BOTTOM, ratio)
 
     image = gradient.resize((width, height), Image.Resampling.BILINEAR)
+
+    # Приводим фон к RGBA, чтобы можно было использовать alpha_composite
+    image = image.convert("RGBA")
+
     paste_glow(image, 100, 60, 1300, 900, (64, 122, 255), 0.22)
     paste_glow(image, width - 80, 50, 1200, 850, (146, 74, 255), 0.20)
     return image
@@ -740,6 +744,8 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
         fill=(0, 0, 0, 110),
     )
     shadow = shadow.filter(ImageFilter.GaussianBlur(6))
+
+    # image — RGBA, поэтому alpha_composite работает корректно
     image.alpha_composite(shadow, (x - 4, y - 4))
 
     # Основа карточки
@@ -844,7 +850,8 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
             anchor="mm",
         )
 
-    image.paste(card, (x, y), card)
+    # Карточка — RGBA, фон — RGBA → alpha_composite корректен
+    image.alpha_composite(card, (x, y))
 
 
 def collage_order(items):
@@ -914,6 +921,9 @@ def generate_collage(shop):
     total_height += COLLAGE_FOOTER
 
     image = draw_background(COLLAGE_WIDTH, total_height)
+    if image.mode != "RGBA":
+        image = image.convert("RGBA")
+
     draw_header(image, shop)
 
     y = COLLAGE_HEADER
