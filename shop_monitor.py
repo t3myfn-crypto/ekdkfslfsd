@@ -642,12 +642,6 @@ def draw_header(image, shop):
         fill=CYAN,
         anchor="ra",
     )
-    for x in range(left, right, 12):
-        ratio = (x - left) / max(1, right - left)
-        draw.rectangle(
-            (x, 196, min(x + 9, right), 201),
-            fill=blend(CYAN, PURPLE, ratio),
-        )
 
 
 def draw_footer(image):
@@ -655,11 +649,6 @@ def draw_footer(image):
     left = COLLAGE_MARGIN
     right = image.width - COLLAGE_MARGIN
     line_y = image.height - 78
-    draw.line(
-        (left, line_y, right, line_y),
-        fill=(44, 48, 78),
-        width=1,
-    )
     draw.text(
         (image.width // 2, line_y + 18),
         WATERMARK_TEXT,
@@ -813,28 +802,6 @@ def collage_order(items):
     )
 
 
-def compute_layout(items):
-    groups = {}
-    order = []
-
-    for item in items:
-        category = item["category"]
-        if category not in groups:
-            groups[category] = []
-            order.append(category)
-        groups[category].append(item)
-
-    order.sort(key=lambda c: (CATEGORY_INDEX.get(c, 99), c))
-
-    rows = []
-    for category in order:
-        category_items = groups[category]
-        rows.append(("header", category))
-        for start in range(0, len(category_items), COLLAGE_COLUMNS):
-            rows.append(("cards", category_items[start:start + COLLAGE_COLUMNS]))
-    return rows
-
-
 def generate_collage(shop):
     items = collage_order(shop["items"])
 
@@ -851,16 +818,13 @@ def generate_collage(shop):
     if missing:
         print(f"Used placeholders for {missing} item images.")
 
-    layout_rows = compute_layout(items)
-    header_row_height = 56
-
-    total_height = COLLAGE_HEADER
-    for kind, payload in layout_rows:
-        if kind == "header":
-            total_height += header_row_height
-        else:
-            total_height += COLLAGE_CARD_HEIGHT + COLLAGE_GAP
-    total_height += COLLAGE_FOOTER
+    rows = math.ceil(len(items) / COLLAGE_COLUMNS)
+    total_height = (
+        COLLAGE_HEADER
+        + rows * COLLAGE_CARD_HEIGHT
+        + (rows - 1) * COLLAGE_GAP
+        + COLLAGE_FOOTER
+    )
 
     image = draw_background(COLLAGE_WIDTH, total_height)
     if image.mode != "RGBA":
@@ -868,49 +832,28 @@ def generate_collage(shop):
 
     draw_header(image, shop)
 
-    y = COLLAGE_HEADER
-    draw = ImageDraw.Draw(image)
-
-    for kind, payload in layout_rows:
-        if kind == "header":
-            category = payload
-            category_index = CATEGORY_INDEX.get(category, 99)
-            accent = blend(CYAN, PURPLE, min(1.0, category_index / 8))
-            left = COLLAGE_MARGIN
-            right = image.width - COLLAGE_MARGIN
-            draw.rectangle((left, y + 26, left + 8, y + 44), fill=accent)
-            draw.text(
-                (left + 22, y + 18),
-                category,
-                font=get_font(26, True),
-                fill=TEXT_PRIMARY,
-            )
-            line_x = left + 22 + draw.textlength(category, font=get_font(26, True)) + 22
-            draw.line(
-                (line_x, y + 34, right, y + 34),
-                fill=blend((44, 50, 80), accent, 0.4),
-                width=2,
-            )
-            y += header_row_height
-        else:
-            cards = payload
-            row_count = len(cards)
-            row_width = (
-                row_count * COLLAGE_CARD_WIDTH
-                + (row_count - 1) * COLLAGE_GAP
-            )
-            start_x = (COLLAGE_WIDTH - row_width) // 2
-            for column, item in enumerate(cards):
-                x = start_x + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
-                draw_card(
-                    image,
-                    x,
-                    y,
-                    item,
-                    images.get(item["image_url"]),
-                    coin,
-                )
-            y += COLLAGE_CARD_HEIGHT + COLLAGE_GAP
+    for index, item in enumerate(items):
+        row = index // COLLAGE_COLUMNS
+        column = index % COLLAGE_COLUMNS
+        row_start = row * COLLAGE_COLUMNS
+        row_count = min(COLLAGE_COLUMNS, len(items) - row_start)
+        row_width = (
+            row_count * COLLAGE_CARD_WIDTH
+            + (row_count - 1) * COLLAGE_GAP
+        )
+        x = (
+            (COLLAGE_WIDTH - row_width) // 2
+            + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
+        )
+        y = COLLAGE_HEADER + row * (COLLAGE_CARD_HEIGHT + COLLAGE_GAP)
+        draw_card(
+            image,
+            x,
+            y,
+            item,
+            images.get(item["image_url"]),
+            coin,
+        )
 
     draw_footer(image)
     print(f"Generated the shop collage with {len(items)} items.")
