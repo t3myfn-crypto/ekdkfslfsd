@@ -179,7 +179,6 @@ def format_shop_date(value):
 
 
 def format_short_date(value):
-    """Компактная дата вида DD.MM для меток в карточках."""
     if not isinstance(value, str):
         return ""
 
@@ -329,7 +328,6 @@ def build_item(entry):
     if not isinstance(price, int):
         price = 0
 
-    # Индивидуальная дата снятия предмета с продажи (если API её отдаёт)
     item_end_raw = clean_text(entry.get("endDate"))
     item_end_short = format_short_date(item_end_raw)
 
@@ -391,10 +389,8 @@ def fetch_shop():
         )
     )
 
-    # Дата окончания продаж всего магазина (обычно — дата следующего ресета)
     end_raw = clean_text(data.get("endDate"))
     if not end_raw:
-        # Фолбэк: если API не вернул endDate, считаем окончанием следующий ресет
         try:
             raw_date = datetime.fromisoformat(
                 clean_text(data.get("date")).replace("Z", "+00:00")
@@ -610,10 +606,7 @@ def draw_background(width, height):
         pixels[0, y] = blend(BACKGROUND_TOP, BACKGROUND_BOTTOM, ratio)
 
     image = gradient.resize((width, height), Image.Resampling.BILINEAR)
-
-    # Приводим фон к RGBA, чтобы можно было использовать alpha_composite
     image = image.convert("RGBA")
-
     paste_glow(image, 100, 60, 1300, 900, (64, 122, 255), 0.22)
     paste_glow(image, width - 80, 50, 1200, 850, (146, 74, 255), 0.20)
     return image
@@ -646,8 +639,6 @@ def draw_header(image, shop):
         font=get_font(17, False),
         fill=TEXT_MUTED,
     )
-
-    # Правая колонка: дата магазина, количество предметов, дата окончания
     draw.text(
         (right, 26),
         shop["date"].upper(),
@@ -736,7 +727,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
     card = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
 
-    # Мягкая тень под карточкой
     shadow = Image.new("RGBA", (width + 8, height + 8), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle(
         (4, 6, width + 3, height + 5),
@@ -744,11 +734,8 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
         fill=(0, 0, 0, 110),
     )
     shadow = shadow.filter(ImageFilter.GaussianBlur(6))
-
-    # image — RGBA, поэтому alpha_composite работает корректно
     image.alpha_composite(shadow, (x - 4, y - 4))
 
-    # Основа карточки
     draw.rounded_rectangle(
         (0, 0, width - 1, height - 1),
         radius=COLLAGE_RADIUS,
@@ -756,15 +743,12 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
         outline=blend(CARD_BASE, accent, 0.75),
         width=1,
     )
-
-    # Цветная полоса-акцент слева
     draw.rounded_rectangle(
         (0, 0, 4, height - 1),
         radius=2,
         fill=accent,
     )
 
-    # Бейдж (исполнитель / редкость) сверху
     badge_text = truncate_text(draw, item["badge"], get_font(8, True), width - 18)
     draw.rounded_rectangle(
         (6, 4, width - 6, 18),
@@ -779,7 +763,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
         anchor="mm",
     )
 
-    # Иконка предмета
     if icon is not None:
         icon = icon.copy()
         icon.thumbnail((120, 92), Image.Resampling.LANCZOS)
@@ -795,7 +778,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
             anchor="mm",
         )
 
-    # Название
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
@@ -817,7 +799,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
             stroke_fill=(4, 6, 12),
         )
 
-    # Цена
     price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
     amount_font = get_font(13, True)
     amount_width = draw.textlength(price_text, font=amount_font)
@@ -833,7 +814,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
         stroke_fill=(4, 6, 12),
     )
 
-    # Метка индивидуальной даты снятия (если есть и отличается от даты магазина)
     if item["end_date_short"] and item["end_date_short"] != shop_end_short:
         draw.rounded_rectangle(
             (width - 44, height - 17, width - 4, height - 3),
@@ -850,7 +830,6 @@ def draw_card(image, x, y, item, icon, coin, shop_end_short):
             anchor="mm",
         )
 
-    # Карточка — RGBA, фон — RGBA → alpha_composite корректен
     image.alpha_composite(card, (x, y))
 
 
@@ -867,10 +846,6 @@ def collage_order(items):
 
 
 def compute_layout(items):
-    """
-    Раскладывает предметы по строкам с учётом заголовков категорий.
-    Возвращает список строк: ('header', category) или ('cards', [items]).
-    """
     groups = {}
     order = []
 
@@ -881,7 +856,6 @@ def compute_layout(items):
             order.append(category)
         groups[category].append(item)
 
-    # Сортируем категории по CATEGORY_ORDER, затем по алфавиту
     order.sort(key=lambda c: (CATEGORY_INDEX.get(c, 99), c))
 
     rows = []
@@ -978,7 +952,9 @@ def generate_collage(shop):
 
 def save_collage(image):
     path = SHOP_IMAGE_FILE
-    quantized = image.quantize(
+    rgb_image = image.convert("RGB") if image.mode != "RGB" else image
+
+    quantized = rgb_image.quantize(
         colors=256,
         method=Image.Quantize.MEDIANCUT,
         dither=Image.Dither.NONE,
@@ -987,10 +963,12 @@ def save_collage(image):
     quantized.close()
 
     if path.stat().st_size <= MAX_IMAGE_BYTES:
+        if rgb_image is not image:
+            rgb_image.close()
         return path
 
     for colors in (192, 128, 96):
-        quantized = image.quantize(
+        quantized = rgb_image.quantize(
             colors=colors,
             method=Image.Quantize.MEDIANCUT,
             dither=Image.Dither.NONE,
@@ -999,13 +977,15 @@ def save_collage(image):
         quantized.close()
 
         if path.stat().st_size <= MAX_IMAGE_BYTES:
+            if rgb_image is not image:
+                rgb_image.close()
             return path
 
     scale = 0.85
 
     while scale >= 0.5:
-        size = (int(image.width * scale), int(image.height * scale))
-        resized = image.resize(size, Image.Resampling.LANCZOS)
+        size = (int(rgb_image.width * scale), int(rgb_image.height * scale))
+        resized = rgb_image.resize(size, Image.Resampling.LANCZOS)
         resized.quantize(
             colors=96,
             method=Image.Quantize.MEDIANCUT,
@@ -1014,10 +994,14 @@ def save_collage(image):
         resized.close()
 
         if path.stat().st_size <= MAX_IMAGE_BYTES:
+            if rgb_image is not image:
+                rgb_image.close()
             return path
 
         scale -= 0.1
 
+    if rgb_image is not image:
+        rgb_image.close()
     return path
 
 
