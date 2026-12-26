@@ -21,15 +21,15 @@ MAX_IMAGE_BYTES = 9_500_000
 POLL_INTERVAL_SECONDS = 20
 WATCH_BEFORE_MINUTES = 62
 WATCH_AFTER_MINUTES = 30
-COLLAGE_COLUMNS = 8
-COLLAGE_CARD_WIDTH = 340
-COLLAGE_CARD_HEIGHT = 420
-COLLAGE_GAP = 18
-COLLAGE_MARGIN = 60
-COLLAGE_WIDTH = 3120
-COLLAGE_HEADER = 240
-COLLAGE_FOOTER = 120
-COLLAGE_RADIUS = 22
+COLLAGE_COLUMNS = 16
+COLLAGE_CARD_WIDTH = 190
+COLLAGE_CARD_HEIGHT = 210
+COLLAGE_GAP = 12
+COLLAGE_MARGIN = 48
+COLLAGE_WIDTH = 3200
+COLLAGE_HEADER = 180
+COLLAGE_FOOTER = 90
+COLLAGE_RADIUS = 14
 BACKGROUND_TOP = (10, 12, 26)
 BACKGROUND_BOTTOM = (26, 20, 46)
 CARD_BASE = (26, 28, 52)
@@ -37,7 +37,6 @@ TEXT_PRIMARY = (250, 250, 255)
 TEXT_MUTED = (170, 178, 208)
 CYAN = (0, 229, 255)
 PURPLE = (176, 96, 255)
-PINK = (255, 92, 168)
 ORANGE = (255, 150, 60)
 WATERMARK_COLOR = (120, 130, 170)
 FALLBACK_ACCENT = (110, 120, 170)
@@ -492,7 +491,7 @@ def download_image(url, max_size):
                 mask = Image.new("L", image.size, 0)
                 ImageDraw.Draw(mask).rounded_rectangle(
                     (0, 0, image.width - 1, image.height - 1),
-                    radius=10,
+                    radius=8,
                     fill=255,
                 )
                 image.putalpha(mask)
@@ -508,7 +507,7 @@ def download_images(items, vbuck_url):
 
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
         futures = {
-            executor.submit(download_image, url, 480): url
+            executor.submit(download_image, url, 360): url
             for url in urls
         }
 
@@ -520,7 +519,7 @@ def download_images(items, vbuck_url):
             except Exception:
                 images[url] = None
 
-    vbuck_icon = download_image(vbuck_url, 80) if vbuck_url else None
+    vbuck_icon = download_image(vbuck_url, 64) if vbuck_url else None
     return images, vbuck_icon
 
 
@@ -606,39 +605,39 @@ def draw_header(image, shop):
     left = COLLAGE_MARGIN
     right = image.width - COLLAGE_MARGIN
     draw.rounded_rectangle(
-        (left, 34, left + 14, 152),
-        radius=7,
+        (left, 30, left + 12, 128),
+        radius=6,
         fill=CYAN,
     )
     draw.text(
-        (left + 40, 20),
+        (left + 34, 16),
         "FORTNITE",
-        font=get_font(26, True),
+        font=get_font(22, True),
         fill=CYAN,
     )
     draw.text(
-        (left + 40, 52),
+        (left + 34, 42),
         "ITEM SHOP",
-        font=get_font(86, True),
+        font=get_font(72, True),
         fill=TEXT_PRIMARY,
     )
     draw.text(
-        (left + 42, 152),
+        (left + 36, 126),
         "DAILY DROP  \u2022  V-BUCKS PRICES  \u2022  PER-ITEM END DATES",
-        font=get_font(22, False),
+        font=get_font(18, False),
         fill=TEXT_MUTED,
     )
     draw.text(
-        (right, 38),
+        (right, 32),
         shop["date"].upper(),
-        font=get_font(34, True),
+        font=get_font(28, True),
         fill=TEXT_PRIMARY,
         anchor="ra",
     )
     draw.text(
-        (right, 86),
+        (right, 72),
         f"{len(shop['items'])} ITEMS",
-        font=get_font(26, True),
+        font=get_font(22, True),
         fill=CYAN,
         anchor="ra",
     )
@@ -646,13 +645,11 @@ def draw_header(image, shop):
 
 def draw_footer(image):
     draw = ImageDraw.Draw(image)
-    left = COLLAGE_MARGIN
-    right = image.width - COLLAGE_MARGIN
-    line_y = image.height - 78
+    line_y = image.height - 64
     draw.text(
-        (image.width // 2, line_y + 18),
+        (image.width // 2, line_y + 14),
         WATERMARK_TEXT,
-        font=get_font(46, True),
+        font=get_font(38, True),
         fill=WATERMARK_COLOR,
         anchor="ma",
     )
@@ -670,7 +667,7 @@ def draw_coin(card, coin, x, y, size):
     draw.text(
         (x + size // 2, y + size // 2),
         "V",
-        font=get_font(max(10, size - 6), True),
+        font=get_font(max(8, size - 5), True),
         fill=BACKGROUND_TOP,
         anchor="mm",
     )
@@ -683,48 +680,48 @@ def draw_card(image, x, y, item, icon, coin):
     card = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
 
-    shadow = Image.new("RGBA", (width + 12, height + 12), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", (width + 8, height + 8), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle(
-        (6, 8, width + 5, height + 7),
+        (4, 6, width + 3, height + 5),
         radius=COLLAGE_RADIUS,
-        fill=(0, 0, 0, 130),
+        fill=(0, 0, 0, 120),
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(9))
-    image.alpha_composite(shadow, (x - 6, y - 6))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(6))
+    image.alpha_composite(shadow, (x - 4, y - 4))
 
     draw.rounded_rectangle(
         (0, 0, width - 1, height - 1),
         radius=COLLAGE_RADIUS,
         fill=blend(CARD_BASE, accent, 0.25),
         outline=blend(CARD_BASE, accent, 0.85),
-        width=2,
+        width=1,
     )
     draw.rounded_rectangle(
-        (0, 0, width - 1, 8),
+        (0, 0, width - 1, 6),
         radius=COLLAGE_RADIUS,
         fill=accent,
     )
 
-    badge_text = truncate_text(draw, item["badge"].upper(), get_font(16, True), width - 32)
+    badge_text = truncate_text(draw, item["badge"].upper(), get_font(10, True), width - 18)
     draw.text(
-        (width // 2, 26),
+        (width // 2, 16),
         badge_text,
-        font=get_font(16, True),
+        font=get_font(10, True),
         fill=blend(TEXT_PRIMARY, accent, 0.25),
         anchor="mm",
     )
 
     if icon is not None:
         icon = icon.copy()
-        icon.thumbnail((260, 200), Image.Resampling.LANCZOS)
+        icon.thumbnail((150, 100), Image.Resampling.LANCZOS)
         icon_x = (width - icon.width) // 2
-        icon_y = 50 + (200 - icon.height) // 2
+        icon_y = 26 + (100 - icon.height) // 2
         card.alpha_composite(icon, (icon_x, icon_y))
     else:
         draw.text(
-            (width // 2, 150),
+            (width // 2, 76),
             "NO IMAGE",
-            font=get_font(20, True),
+            font=get_font(12, True),
             fill=TEXT_PRIMARY,
             anchor="mm",
         )
@@ -732,16 +729,16 @@ def draw_card(image, x, y, item, icon, coin):
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
-        width - 32,
+        width - 18,
         2,
-        28,
-        18,
+        14,
+        9,
     )
-    stroke = 3 if name_size >= 22 else 2
+    stroke = 2 if name_size >= 11 else 1
 
     for index, line in enumerate(name_lines):
         draw.text(
-            (width // 2, 268 + index * (name_size + 4)),
+            (width // 2, 132 + index * (name_size + 2)),
             line,
             font=name_font,
             fill=TEXT_PRIMARY,
@@ -751,36 +748,36 @@ def draw_card(image, x, y, item, icon, coin):
         )
 
     price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
-    amount_font = get_font(28, True)
+    amount_font = get_font(15, True)
     amount_width = draw.textlength(price_text, font=amount_font)
-    total_width = 30 + 10 + amount_width
+    total_width = 14 + 6 + amount_width
     start_x = int((width - total_width) / 2)
-    draw_coin(card, coin, start_x, 342, 30)
+    draw_coin(card, coin, start_x, 172, 14)
     draw.text(
-        (start_x + 40, 336),
+        (start_x + 20, 168),
         price_text,
         font=amount_font,
         fill=TEXT_PRIMARY,
-        stroke_width=3,
+        stroke_width=2,
         stroke_fill=(6, 8, 16),
     )
 
     if item["end_text"]:
         end_text = f"until {item['end_text']}"
-        end_font = get_font(18, True)
+        end_font = get_font(10, True)
         end_width = draw.textlength(end_text, font=end_font)
-        if end_width > width - 32:
-            end_text = truncate_text(draw, end_text, end_font, width - 32)
+        if end_width > width - 18:
+            end_text = truncate_text(draw, end_text, end_font, width - 18)
             end_width = draw.textlength(end_text, font=end_font)
         draw.rounded_rectangle(
-            (width // 2 - end_width / 2 - 12, height - 48, width // 2 + end_width / 2 + 12, height - 12),
-            radius=10,
+            (width // 2 - end_width / 2 - 6, height - 26, width // 2 + end_width / 2 + 6, height - 6),
+            radius=5,
             fill=(60, 32, 10),
             outline=ORANGE,
-            width=2,
+            width=1,
         )
         draw.text(
-            (width // 2, height - 30),
+            (width // 2, height - 16),
             end_text,
             font=end_font,
             fill=(255, 200, 120),
