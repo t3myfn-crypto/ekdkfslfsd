@@ -21,25 +21,24 @@ MAX_IMAGE_BYTES = 9_500_000
 POLL_INTERVAL_SECONDS = 20
 WATCH_BEFORE_MINUTES = 62
 WATCH_AFTER_MINUTES = 30
-COLLAGE_COLUMNS = 16
-COLLAGE_CARD_WIDTH = 190
-COLLAGE_CARD_HEIGHT = 210
-COLLAGE_GAP = 12
+COLLAGE_COLUMNS = 20
+COLLAGE_CARD_WIDTH = 144
+COLLAGE_CARD_HEIGHT = 150
+COLLAGE_GAP = 6
 COLLAGE_MARGIN = 48
-COLLAGE_WIDTH = 3200
-COLLAGE_HEADER = 180
-COLLAGE_FOOTER = 90
-COLLAGE_RADIUS = 14
-BACKGROUND_TOP = (10, 12, 26)
-BACKGROUND_BOTTOM = (26, 20, 46)
-CARD_BASE = (26, 28, 52)
-TEXT_PRIMARY = (250, 250, 255)
-TEXT_MUTED = (170, 178, 208)
-CYAN = (0, 229, 255)
-PURPLE = (176, 96, 255)
-ORANGE = (255, 150, 60)
-WATERMARK_COLOR = (120, 130, 170)
-FALLBACK_ACCENT = (110, 120, 170)
+COLLAGE_WIDTH = 3090
+COLLAGE_HEADER = 136
+COLLAGE_FOOTER = 80
+COLLAGE_RADIUS = 10
+BACKGROUND_TOP = (7, 10, 18)
+BACKGROUND_BOTTOM = (13, 18, 30)
+CARD_BASE = (21, 26, 41)
+TEXT_PRIMARY = (246, 248, 255)
+TEXT_MUTED = (150, 162, 188)
+CYAN = (74, 222, 255)
+PURPLE = (160, 108, 255)
+WATERMARK_COLOR = (112, 126, 154)
+FALLBACK_ACCENT = (96, 114, 150)
 WATERMARK_TEXT = "railygod |fsewengay|"
 CATEGORY_ORDER = (
     "BUNDLES",
@@ -185,7 +184,7 @@ def format_item_end(value):
 
     try:
         date_value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return f"{date_value.day:02d}.{date_value.month:02d} {date_value:%H:%M}"
+        return f"{date_value.day:02d}.{date_value.month:02d}"
     except ValueError:
         return ""
 
@@ -507,7 +506,7 @@ def download_images(items, vbuck_url):
 
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as executor:
         futures = {
-            executor.submit(download_image, url, 360): url
+            executor.submit(download_image, url, 320): url
             for url in urls
         }
 
@@ -519,7 +518,7 @@ def download_images(items, vbuck_url):
             except Exception:
                 images[url] = None
 
-    vbuck_icon = download_image(vbuck_url, 64) if vbuck_url else None
+    vbuck_icon = download_image(vbuck_url, 60) if vbuck_url else None
     return images, vbuck_icon
 
 
@@ -582,7 +581,7 @@ def paste_glow(image, center_x, center_y, width, height, color, strength):
         fill=color + (int(255 * strength),),
     )
     layer = layer.filter(ImageFilter.GaussianBlur(110))
-    image.alpha_composite(layer, (center_x - width // 2, center_y - height // 2))
+    image.paste(layer, (center_x - width // 2, center_y - height // 2), layer)
 
 
 def draw_background(width, height):
@@ -593,10 +592,9 @@ def draw_background(width, height):
         ratio = y / max(1, height - 1)
         pixels[0, y] = blend(BACKGROUND_TOP, BACKGROUND_BOTTOM, ratio)
 
-    image = gradient.resize((width, height), Image.Resampling.BILINEAR).convert("RGBA")
-    paste_glow(image, 120, 80, 1400, 1000, (0, 180, 255), 0.25)
-    paste_glow(image, width - 100, 60, 1300, 950, (176, 96, 255), 0.24)
-    paste_glow(image, width // 2, height - 80, 1600, 800, (255, 92, 168), 0.12)
+    image = gradient.resize((width, height), Image.Resampling.BILINEAR)
+    paste_glow(image, 100, 60, 1300, 900, (64, 122, 255), 0.22)
+    paste_glow(image, width - 80, 50, 1200, 850, (146, 74, 255), 0.20)
     return image
 
 
@@ -605,49 +603,63 @@ def draw_header(image, shop):
     left = COLLAGE_MARGIN
     right = image.width - COLLAGE_MARGIN
     draw.rounded_rectangle(
-        (left, 30, left + 12, 128),
-        radius=6,
+        (left, 24, left + 9, 104),
+        radius=4,
         fill=CYAN,
     )
     draw.text(
-        (left + 34, 16),
-        "FORTNITE",
-        font=get_font(22, True),
+        (left + 26, 14),
+        "DAILY DROP",
+        font=get_font(18, True),
         fill=CYAN,
     )
     draw.text(
-        (left + 34, 42),
-        "ITEM SHOP",
-        font=get_font(72, True),
+        (left + 26, 34),
+        "FORTNITE ITEM SHOP",
+        font=get_font(58, True),
         fill=TEXT_PRIMARY,
     )
     draw.text(
-        (left + 36, 126),
-        "DAILY DROP  \u2022  V-BUCKS PRICES  \u2022  PER-ITEM END DATES",
-        font=get_font(18, False),
+        (left + 27, 100),
+        "ALL ITEMS  \u2022  V-BUCKS PRICES",
+        font=get_font(17, False),
         fill=TEXT_MUTED,
     )
     draw.text(
         (right, 32),
         shop["date"].upper(),
-        font=get_font(28, True),
+        font=get_font(25, True),
         fill=TEXT_PRIMARY,
         anchor="ra",
     )
     draw.text(
         (right, 72),
         f"{len(shop['items'])} ITEMS",
-        font=get_font(22, True),
+        font=get_font(19, True),
         fill=CYAN,
         anchor="ra",
     )
 
+    for x in range(left, right, 8):
+        ratio = (x - left) / max(1, right - left)
+        draw.rectangle(
+            (x, 124, min(x + 6, right), 127),
+            fill=blend(CYAN, PURPLE, ratio),
+        )
+
 
 def draw_footer(image):
     draw = ImageDraw.Draw(image)
-    line_y = image.height - 64
+    left = COLLAGE_MARGIN
+    right = image.width - COLLAGE_MARGIN
+    line_y = image.height - 70
+    draw.line(
+        (left, line_y, right, line_y),
+        fill=(38, 46, 66),
+        width=1,
+    )
     draw.text(
-        (image.width // 2, line_y + 14),
+        (image.width // 2, line_y + 10),
         WATERMARK_TEXT,
         font=get_font(38, True),
         fill=WATERMARK_COLOR,
@@ -679,49 +691,25 @@ def draw_card(image, x, y, item, icon, coin):
     accent = item["accent"]
     card = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
-
-    shadow = Image.new("RGBA", (width + 8, height + 8), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        (4, 6, width + 3, height + 5),
-        radius=COLLAGE_RADIUS,
-        fill=(0, 0, 0, 120),
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(6))
-    image.alpha_composite(shadow, (x - 4, y - 4))
-
     draw.rounded_rectangle(
         (0, 0, width - 1, height - 1),
         radius=COLLAGE_RADIUS,
-        fill=blend(CARD_BASE, accent, 0.25),
-        outline=blend(CARD_BASE, accent, 0.85),
+        fill=blend(CARD_BASE, accent, 0.32),
+        outline=blend(CARD_BASE, accent, 0.72),
         width=1,
-    )
-    draw.rounded_rectangle(
-        (0, 0, width - 1, 6),
-        radius=COLLAGE_RADIUS,
-        fill=accent,
-    )
-
-    badge_text = truncate_text(draw, item["badge"].upper(), get_font(10, True), width - 18)
-    draw.text(
-        (width // 2, 16),
-        badge_text,
-        font=get_font(10, True),
-        fill=blend(TEXT_PRIMARY, accent, 0.25),
-        anchor="mm",
     )
 
     if icon is not None:
         icon = icon.copy()
-        icon.thumbnail((150, 100), Image.Resampling.LANCZOS)
+        icon.thumbnail((130, 102), Image.Resampling.LANCZOS)
         icon_x = (width - icon.width) // 2
-        icon_y = 26 + (100 - icon.height) // 2
+        icon_y = 2 + (102 - icon.height) // 2
         card.alpha_composite(icon, (icon_x, icon_y))
     else:
         draw.text(
-            (width // 2, 76),
+            (width // 2, 48),
             "NO IMAGE",
-            font=get_font(12, True),
+            font=get_font(11, True),
             fill=TEXT_PRIMARY,
             anchor="mm",
         )
@@ -729,62 +717,56 @@ def draw_card(image, x, y, item, icon, coin):
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
-        width - 18,
+        width - 12,
         2,
-        14,
-        9,
+        12,
+        8,
     )
-    stroke = 2 if name_size >= 11 else 1
+    stroke = 2 if name_size >= 10 else 1
 
     for index, line in enumerate(name_lines):
         draw.text(
-            (width // 2, 132 + index * (name_size + 2)),
+            (width // 2, 96 + index * (name_size + 2)),
             line,
             font=name_font,
             fill=TEXT_PRIMARY,
             anchor="ma",
             stroke_width=stroke,
-            stroke_fill=(6, 8, 16),
+            stroke_fill=(4, 6, 12),
         )
 
     price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
-    amount_font = get_font(15, True)
+    amount_font = get_font(13, True)
     amount_width = draw.textlength(price_text, font=amount_font)
-    total_width = 14 + 6 + amount_width
+    total_width = 12 + 4 + amount_width
     start_x = int((width - total_width) / 2)
-    draw_coin(card, coin, start_x, 172, 14)
+    draw_coin(card, coin, start_x, 129, 12)
     draw.text(
-        (start_x + 20, 168),
+        (start_x + 16, 126),
         price_text,
         font=amount_font,
         fill=TEXT_PRIMARY,
         stroke_width=2,
-        stroke_fill=(6, 8, 16),
+        stroke_fill=(4, 6, 12),
     )
 
     if item["end_text"]:
-        end_text = f"until {item['end_text']}"
-        end_font = get_font(10, True)
+        end_font = get_font(8, True)
+        end_text = f"до {item['end_text']}"
         end_width = draw.textlength(end_text, font=end_font)
-        if end_width > width - 18:
-            end_text = truncate_text(draw, end_text, end_font, width - 18)
-            end_width = draw.textlength(end_text, font=end_font)
-        draw.rounded_rectangle(
-            (width // 2 - end_width / 2 - 6, height - 26, width // 2 + end_width / 2 + 6, height - 6),
-            radius=5,
-            fill=(60, 32, 10),
-            outline=ORANGE,
-            width=1,
-        )
+        if end_width > width - 10:
+            end_text = truncate_text(draw, end_text, end_font, width - 10)
         draw.text(
-            (width // 2, height - 16),
+            (width // 2, height - 7),
             end_text,
             font=end_font,
-            fill=(255, 200, 120),
+            fill=(255, 170, 90),
             anchor="mm",
+            stroke_width=1,
+            stroke_fill=(4, 6, 12),
         )
 
-    image.alpha_composite(card, (x, y))
+    image.paste(card, (x, y), card)
 
 
 def collage_order(items):
@@ -816,17 +798,13 @@ def generate_collage(shop):
         print(f"Used placeholders for {missing} item images.")
 
     rows = math.ceil(len(items) / COLLAGE_COLUMNS)
-    total_height = (
+    height = (
         COLLAGE_HEADER
         + rows * COLLAGE_CARD_HEIGHT
         + (rows - 1) * COLLAGE_GAP
         + COLLAGE_FOOTER
     )
-
-    image = draw_background(COLLAGE_WIDTH, total_height)
-    if image.mode != "RGBA":
-        image = image.convert("RGBA")
-
+    image = draw_background(COLLAGE_WIDTH, height)
     draw_header(image, shop)
 
     for index, item in enumerate(items):
@@ -843,14 +821,7 @@ def generate_collage(shop):
             + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
         )
         y = COLLAGE_HEADER + row * (COLLAGE_CARD_HEIGHT + COLLAGE_GAP)
-        draw_card(
-            image,
-            x,
-            y,
-            item,
-            images.get(item["image_url"]),
-            coin,
-        )
+        draw_card(image, x, y, item, images.get(item["image_url"]), coin)
 
     draw_footer(image)
     print(f"Generated the shop collage with {len(items)} items.")
@@ -859,9 +830,7 @@ def generate_collage(shop):
 
 def save_collage(image):
     path = SHOP_IMAGE_FILE
-    rgb_image = image.convert("RGB") if image.mode != "RGB" else image
-
-    quantized = rgb_image.quantize(
+    quantized = image.quantize(
         colors=256,
         method=Image.Quantize.MEDIANCUT,
         dither=Image.Dither.NONE,
@@ -870,12 +839,10 @@ def save_collage(image):
     quantized.close()
 
     if path.stat().st_size <= MAX_IMAGE_BYTES:
-        if rgb_image is not image:
-            rgb_image.close()
         return path
 
     for colors in (192, 128, 96):
-        quantized = rgb_image.quantize(
+        quantized = image.quantize(
             colors=colors,
             method=Image.Quantize.MEDIANCUT,
             dither=Image.Dither.NONE,
@@ -884,15 +851,13 @@ def save_collage(image):
         quantized.close()
 
         if path.stat().st_size <= MAX_IMAGE_BYTES:
-            if rgb_image is not image:
-                rgb_image.close()
             return path
 
     scale = 0.85
 
     while scale >= 0.5:
-        size = (int(rgb_image.width * scale), int(rgb_image.height * scale))
-        resized = rgb_image.resize(size, Image.Resampling.LANCZOS)
+        size = (int(image.width * scale), int(image.height * scale))
+        resized = image.resize(size, Image.Resampling.LANCZOS)
         resized.quantize(
             colors=96,
             method=Image.Quantize.MEDIANCUT,
@@ -901,14 +866,10 @@ def save_collage(image):
         resized.close()
 
         if path.stat().st_size <= MAX_IMAGE_BYTES:
-            if rgb_image is not image:
-                rgb_image.close()
             return path
 
         scale -= 0.1
 
-    if rgb_image is not image:
-        rgb_image.close()
     return path
 
 
