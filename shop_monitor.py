@@ -23,13 +23,13 @@ WATCH_BEFORE_MINUTES = 62
 WATCH_AFTER_MINUTES = 30
 COLLAGE_COLUMNS = 20
 COLLAGE_CARD_WIDTH = 144
-COLLAGE_CARD_HEIGHT = 150
+COLLAGE_CARD_HEIGHT = 158
 COLLAGE_GAP = 6
 COLLAGE_MARGIN = 48
 COLLAGE_WIDTH = 3090
-COLLAGE_HEADER = 136
-COLLAGE_FOOTER = 80
-COLLAGE_RADIUS = 10
+COLLAGE_HEADER = 168
+COLLAGE_FOOTER = 92
+COLLAGE_RADIUS = 12
 BACKGROUND_TOP = (7, 10, 18)
 BACKGROUND_BOTTOM = (13, 18, 30)
 CARD_BASE = (21, 26, 41)
@@ -178,6 +178,18 @@ def format_shop_date(value):
         return "Today"
 
 
+def format_short_date(value):
+    """Компактная дата вида DD.MM для меток в карточках."""
+    if not isinstance(value, str):
+        return ""
+
+    try:
+        date_value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return f"{date_value.day:02d}.{date_value.month:02d}"
+    except ValueError:
+        return ""
+
+
 def parse_dev_name(value):
     text = clean_text(value)
 
@@ -317,6 +329,10 @@ def build_item(entry):
     if not isinstance(price, int):
         price = 0
 
+    # Индивидуальная дата снятия предмета с продажи (если API её отдаёт)
+    item_end_raw = clean_text(entry.get("endDate"))
+    item_end_short = format_short_date(item_end_raw)
+
     return {
         "name": name,
         "price": price,
@@ -337,6 +353,8 @@ def build_item(entry):
             bundle,
             car,
         ),
+        "end_date_raw": item_end_raw,
+        "end_date_short": item_end_short,
     }
 
 
@@ -373,10 +391,25 @@ def fetch_shop():
         )
     )
 
+    # Дата окончания продаж всего магазина (обычно — дата следующего ресета)
+    end_raw = clean_text(data.get("endDate"))
+    if not end_raw:
+        # Фолбэк: если API не вернул endDate, считаем окончанием следующий ресет
+        try:
+            raw_date = datetime.fromisoformat(
+                clean_text(data.get("date")).replace("Z", "+00:00")
+            )
+            end_raw = (raw_date + timedelta(days=1)).isoformat()
+        except ValueError:
+            end_raw = ""
+
     return {
         "id": shop_id.strip(),
         "raw_date": clean_text(data.get("date")),
         "date": format_shop_date(data.get("date")),
+        "end_raw": end_raw,
+        "end_date": format_shop_date(end_raw) if end_raw else "Next reset",
+        "end_date_short": format_short_date(end_raw),
         "items": items,
         "vbuck_icon": data.get("vbuckIcon") or "",
     }
@@ -587,7 +620,7 @@ def draw_header(image, shop):
     left = COLLAGE_MARGIN
     right = image.width - COLLAGE_MARGIN
     draw.rounded_rectangle(
-        (left, 24, left + 9, 104),
+        (left, 24, left + 9, 112),
         radius=4,
         fill=CYAN,
     )
@@ -604,50 +637,73 @@ def draw_header(image, shop):
         fill=TEXT_PRIMARY,
     )
     draw.text(
-        (left + 27, 100),
-        "ALL ITEMS  \u2022  V-BUCKS PRICES",
+        (left + 27, 104),
+        "ALL ITEMS  \u2022  V-BUCKS PRICES  \u2022  SHOP ENDS",
         font=get_font(17, False),
         fill=TEXT_MUTED,
     )
+
+    # Правая колонка: дата магазина, количество предметов, дата окончания
     draw.text(
-        (right, 32),
+        (right, 26),
         shop["date"].upper(),
         font=get_font(25, True),
         fill=TEXT_PRIMARY,
         anchor="ra",
     )
     draw.text(
-        (right, 72),
+        (right, 64),
         f"{len(shop['items'])} ITEMS",
         font=get_font(19, True),
         fill=CYAN,
+        anchor="ra",
+    )
+    draw.text(
+        (right, 96),
+        f"ENDS: {shop['end_date'].upper()}",
+        font=get_font(17, True),
+        fill=(255, 145, 56),
         anchor="ra",
     )
 
     for x in range(left, right, 8):
         ratio = (x - left) / max(1, right - left)
         draw.rectangle(
-            (x, 124, min(x + 6, right), 127),
+            (x, 148, min(x + 6, right), 151),
             fill=blend(CYAN, PURPLE, ratio),
         )
 
 
-def draw_footer(image):
+def draw_footer(image, shop):
     draw = ImageDraw.Draw(image)
     left = COLLAGE_MARGIN
     right = image.width - COLLAGE_MARGIN
-    line_y = image.height - 70
+    line_y = image.height - 76
     draw.line(
         (left, line_y, right, line_y),
         fill=(38, 46, 66),
         width=1,
     )
     draw.text(
-        (image.width // 2, line_y + 10),
+        (image.width // 2, line_y + 8),
         WATERMARK_TEXT,
         font=get_font(38, True),
         fill=WATERMARK_COLOR,
         anchor="ma",
+    )
+    draw.text(
+        (right, line_y + 22),
+        f"shop ends {shop['end_date_short']}",
+        font=get_font(15, True),
+        fill=TEXT_MUTED,
+        anchor="ra",
+    )
+    draw.text(
+        (left, line_y + 22),
+        f"generated {utc_now():%d.%m %H:%M} UTC",
+        font=get_font(15, False),
+        fill=TEXT_MUTED,
+        anchor="la",
     )
 
 
@@ -669,39 +725,75 @@ def draw_coin(card, coin, x, y, size):
     )
 
 
-def draw_card(image, x, y, item, icon, coin):
+def draw_card(image, x, y, item, icon, coin, shop_end_short):
     width = COLLAGE_CARD_WIDTH
     height = COLLAGE_CARD_HEIGHT
     accent = item["accent"]
     card = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(card)
+
+    # Мягкая тень под карточкой
+    shadow = Image.new("RGBA", (width + 8, height + 8), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        (4, 6, width + 3, height + 5),
+        radius=COLLAGE_RADIUS,
+        fill=(0, 0, 0, 110),
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(6))
+    image.alpha_composite(shadow, (x - 4, y - 4))
+
+    # Основа карточки
     draw.rounded_rectangle(
         (0, 0, width - 1, height - 1),
         radius=COLLAGE_RADIUS,
-        fill=blend(CARD_BASE, accent, 0.32),
-        outline=blend(CARD_BASE, accent, 0.72),
+        fill=blend(CARD_BASE, accent, 0.30),
+        outline=blend(CARD_BASE, accent, 0.75),
         width=1,
     )
 
+    # Цветная полоса-акцент слева
+    draw.rounded_rectangle(
+        (0, 0, 4, height - 1),
+        radius=2,
+        fill=accent,
+    )
+
+    # Бейдж (исполнитель / редкость) сверху
+    badge_text = truncate_text(draw, item["badge"], get_font(8, True), width - 18)
+    draw.rounded_rectangle(
+        (6, 4, width - 6, 18),
+        radius=4,
+        fill=blend(CARD_BASE, accent, 0.18),
+    )
+    draw.text(
+        (width // 2, 11),
+        badge_text,
+        font=get_font(8, True),
+        fill=blend(TEXT_PRIMARY, accent, 0.35),
+        anchor="mm",
+    )
+
+    # Иконка предмета
     if icon is not None:
         icon = icon.copy()
-        icon.thumbnail((130, 102), Image.Resampling.LANCZOS)
+        icon.thumbnail((120, 92), Image.Resampling.LANCZOS)
         icon_x = (width - icon.width) // 2
-        icon_y = 2 + (102 - icon.height) // 2
+        icon_y = 22 + (92 - icon.height) // 2
         card.alpha_composite(icon, (icon_x, icon_y))
     else:
         draw.text(
-            (width // 2, 48),
+            (width // 2, 68),
             "NO IMAGE",
             font=get_font(11, True),
             fill=TEXT_PRIMARY,
             anchor="mm",
         )
 
+    # Название
     name_font, name_size, name_lines = fit_text(
         draw,
         item["name"],
-        width - 12,
+        width - 14,
         2,
         12,
         8,
@@ -710,7 +802,7 @@ def draw_card(image, x, y, item, icon, coin):
 
     for index, line in enumerate(name_lines):
         draw.text(
-            (width // 2, 96 + index * (name_size + 2)),
+            (width // 2, 116 + index * (name_size + 1)),
             line,
             font=name_font,
             fill=TEXT_PRIMARY,
@@ -719,20 +811,38 @@ def draw_card(image, x, y, item, icon, coin):
             stroke_fill=(4, 6, 12),
         )
 
+    # Цена
     price_text = "FREE" if item["price"] <= 0 else f"{item['price']:,}"
     amount_font = get_font(13, True)
     amount_width = draw.textlength(price_text, font=amount_font)
     total_width = 12 + 4 + amount_width
     start_x = int((width - total_width) / 2)
-    draw_coin(card, coin, start_x, 129, 12)
+    draw_coin(card, coin, start_x, 140, 12)
     draw.text(
-        (start_x + 16, 126),
+        (start_x + 16, 137),
         price_text,
         font=amount_font,
         fill=TEXT_PRIMARY,
         stroke_width=2,
         stroke_fill=(4, 6, 12),
     )
+
+    # Метка индивидуальной даты снятия (если есть и отличается от даты магазина)
+    if item["end_date_short"] and item["end_date_short"] != shop_end_short:
+        draw.rounded_rectangle(
+            (width - 44, height - 17, width - 4, height - 3),
+            radius=4,
+            fill=(60, 30, 12),
+            outline=(255, 145, 56),
+            width=1,
+        )
+        draw.text(
+            (width - 24, height - 10),
+            f"до {item['end_date_short']}",
+            font=get_font(8, True),
+            fill=(255, 180, 100),
+            anchor="mm",
+        )
 
     image.paste(card, (x, y), card)
 
@@ -747,6 +857,33 @@ def collage_order(items):
             item["name"].lower(),
         ),
     )
+
+
+def compute_layout(items):
+    """
+    Раскладывает предметы по строкам с учётом заголовков категорий.
+    Возвращает список строк: ('header', category) или ('cards', [items]).
+    """
+    groups = {}
+    order = []
+
+    for item in items:
+        category = item["category"]
+        if category not in groups:
+            groups[category] = []
+            order.append(category)
+        groups[category].append(item)
+
+    # Сортируем категории по CATEGORY_ORDER, затем по алфавиту
+    order.sort(key=lambda c: (CATEGORY_INDEX.get(c, 99), c))
+
+    rows = []
+    for category in order:
+        category_items = groups[category]
+        rows.append(("header", category))
+        for start in range(0, len(category_items), COLLAGE_COLUMNS):
+            rows.append(("cards", category_items[start:start + COLLAGE_COLUMNS]))
+    return rows
 
 
 def generate_collage(shop):
@@ -765,33 +902,66 @@ def generate_collage(shop):
     if missing:
         print(f"Used placeholders for {missing} item images.")
 
-    rows = math.ceil(len(items) / COLLAGE_COLUMNS)
-    height = (
-        COLLAGE_HEADER
-        + rows * COLLAGE_CARD_HEIGHT
-        + (rows - 1) * COLLAGE_GAP
-        + COLLAGE_FOOTER
-    )
-    image = draw_background(COLLAGE_WIDTH, height)
+    layout_rows = compute_layout(items)
+    header_row_height = 34
+
+    total_height = COLLAGE_HEADER
+    for kind, payload in layout_rows:
+        if kind == "header":
+            total_height += header_row_height
+        else:
+            total_height += COLLAGE_CARD_HEIGHT + COLLAGE_GAP
+    total_height += COLLAGE_FOOTER
+
+    image = draw_background(COLLAGE_WIDTH, total_height)
     draw_header(image, shop)
 
-    for index, item in enumerate(items):
-        row = index // COLLAGE_COLUMNS
-        column = index % COLLAGE_COLUMNS
-        row_start = row * COLLAGE_COLUMNS
-        row_count = min(COLLAGE_COLUMNS, len(items) - row_start)
-        row_width = (
-            row_count * COLLAGE_CARD_WIDTH
-            + (row_count - 1) * COLLAGE_GAP
-        )
-        x = (
-            (COLLAGE_WIDTH - row_width) // 2
-            + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
-        )
-        y = COLLAGE_HEADER + row * (COLLAGE_CARD_HEIGHT + COLLAGE_GAP)
-        draw_card(image, x, y, item, images.get(item["image_url"]), coin)
+    y = COLLAGE_HEADER
+    draw = ImageDraw.Draw(image)
 
-    draw_footer(image)
+    for kind, payload in layout_rows:
+        if kind == "header":
+            category = payload
+            category_index = CATEGORY_INDEX.get(category, 99)
+            accent = blend(CYAN, PURPLE, min(1.0, category_index / 8))
+            left = COLLAGE_MARGIN
+            right = image.width - COLLAGE_MARGIN
+            draw.rectangle((left, y + 18, left + 5, y + 28), fill=accent)
+            draw.text(
+                (left + 14, y + 13),
+                category,
+                font=get_font(16, True),
+                fill=TEXT_PRIMARY,
+            )
+            line_x = left + 14 + draw.textlength(category, font=get_font(16, True)) + 14
+            draw.line(
+                (line_x, y + 24, right, y + 24),
+                fill=blend((40, 48, 70), accent, 0.4),
+                width=1,
+            )
+            y += header_row_height
+        else:
+            cards = payload
+            row_count = len(cards)
+            row_width = (
+                row_count * COLLAGE_CARD_WIDTH
+                + (row_count - 1) * COLLAGE_GAP
+            )
+            start_x = (COLLAGE_WIDTH - row_width) // 2
+            for column, item in enumerate(cards):
+                x = start_x + column * (COLLAGE_CARD_WIDTH + COLLAGE_GAP)
+                draw_card(
+                    image,
+                    x,
+                    y,
+                    item,
+                    images.get(item["image_url"]),
+                    coin,
+                    shop["end_date_short"],
+                )
+            y += COLLAGE_CARD_HEIGHT + COLLAGE_GAP
+
+    draw_footer(image, shop)
     print(f"Generated the shop collage with {len(items)} items.")
     return image
 
@@ -845,7 +1015,8 @@ def send_discord_notification(webhook_url, shop):
     message = (
         f"**fn item shop: {shop['date'].lower()}**\n"
         f"{'-' * 34}\n"
-        f"*{len(shop['items'])} items*"
+        f"*{len(shop['items'])} items*\n"
+        f"*shop ends: {shop['end_date'].lower()}*"
     )
 
     with SHOP_IMAGE_FILE.open("rb") as image_file:
